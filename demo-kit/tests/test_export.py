@@ -53,3 +53,11 @@ def test_export_scene_end_to_end(tmp_path):
 
 def test_rotmat2qvec_identity():
     assert np.allclose(rotmat2qvec(np.eye(3)), [1, 0, 0, 0])
+
+
+def test_export_accepts_batched_5d_images(tmp_path):
+    # --offload_to_cpu leaves images as (1, S, 3, H, W); exporter must squeeze it
+    pred, images = synthetic_pred()
+    export_scene(pred, images[None], tmp_path, conf_threshold=1.0, poses_are_w2c=False)
+    xyz, _ = read_ply(tmp_path / "points.ply")
+    assert xyz.shape == (12, 3)

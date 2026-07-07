@@ -52,6 +52,8 @@ def _as_4x4(poses):
 
 def _images_hwc_uint8(images):
     im = _np(images)
+    while im.ndim > 4 and im.shape[0] == 1:    # (1,N,3,H,W) from --offload_to_cpu
+        im = im[0]
     if im.ndim == 4 and im.shape[1] == 3:      # (N,3,H,W)
         im = im.transpose(0, 2, 3, 1)
     if im.dtype != np.uint8:
