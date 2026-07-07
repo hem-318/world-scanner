@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Splat Viewer</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#888;font:12px sans-serif}</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js",
+            "@mkkellogg/gaussian-splats-3d":"./vendor/gaussian-splats-3d.module.js"}}
+</script></head><body>
+<script type="module">
+import * as GaussianSplats3D from '@mkkellogg/gaussian-splats-3d';
+const file = new URLSearchParams(location.search).get('file');
+if (!file) { document.body.textContent = 'usage: viewer.html?file=/scenes/<name>/splat.ply'; }
+else {
+  const viewer = new GaussianSplats3D.Viewer({
+    cameraUp: [0, -1, 0],                 // OpenCV convention: y points down
+    initialCameraPosition: [0, 0, -2],
+    initialCameraLookAt: [0, 0, 2],
+    sphericalHarmonicsDegree: 0,
+  });
+  viewer.addSplatScene(file, { showLoadingUI: true, progressiveLoad: true })
+        .then(() => viewer.start())
+        .catch(e => { document.body.textContent = 'load failed: ' + e; });
+}
+</script></body></html>
