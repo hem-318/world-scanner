@@ -1,0 +1,10 @@
+lingbot-map/
+OpenSplat/
+libtorch*/
+scenes/
+models/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+demo-kit/splat_viewer/vendor/
