@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "lingbot-map": {
+      "command": "/Users/hempopat/lidar/lingbot-map/.venv/bin/python",
+      "args": ["/Users/hempopat/lidar/demo-kit/mcp_server.py"]
+    }
+  }
+}
