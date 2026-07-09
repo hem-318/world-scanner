@@ -170,6 +170,21 @@ video/images → (patched) LingBot-Map streaming inference → predictions{poses
 | R5 | Upstream repo pins exact CUDA-only deps in `pyproject`/requirements | install with targeted exclusions; documented deviations |
 | R6 | viser/tornado etc. version quirks on Python 3.10 mac | pin what upstream pins; smoke test early |
 
+## 9b. Phase D — "World Scanner" dashboard (added 2026-07-09, user-approved)
+
+Single-page local web app at `http://localhost:8100` (FastAPI + uvicorn in the existing venv,
+`demo-kit/dashboard/`). Drag-drop video upload with two presets (Drone: fps 6 / Walkthrough:
+fps 4; both cap ~100 frames, CPU backend per the V2 decision — MPS OOMs on 16 GB). Jobs run
+queued in a worker thread via `run_demo.sh` with live progress parsed from the run log; naive
+splats auto-generate after reconstruction. Scene cards (uploads + bundled examples) offer three
+views: **Points** (self-contained Three.js binary-PLY viewer + OrbitControls), **Splats**
+(existing GaussianSplats3D viewer; "Train HQ" button triggers OpenSplat in background),
+**Trajectory** (camera-path ribbon over the cloud + top-down minimap). The MCP server remains
+the Claude-facing interface; both surfaces drive the same scripts.
+
+Verification V6: upload-free e2e — dashboard lists courthouse scene, all three views render
+(Playwright screenshots); then a real video upload reconstructs end-to-end from the UI.
+
 ## 10. Success criteria
 
 Rachel can, on her own Mac, run one command to reconstruct an example scene or her own video
