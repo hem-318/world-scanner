@@ -59,7 +59,11 @@ from above"*, *"open the splat viewer for flight"*. Tools: `reconstruct`, `make_
   against `world_points`, see `check_convention.py`), `intrinsic`.
 - Viser viewer: launch unsandboxed; port 8080 was flaky on this machine → use `--port 8081`.
 - OpenSplat 1.1.5 built **CPU-only** (Metal needs full Xcode, only CommandLineTools
-  installed). Rebuild with `-DGPU_RUNTIME=MPS` after installing Xcode for a big speedup.
+  installed). Measured **~13 s/step** on the courthouse scene → 7000 steps ≈ 25 h, so HQ
+  training is impractical until Xcode is installed and OpenSplat is rebuilt with
+  `-DGPU_RUNTIME=MPS`. The dashboard's Train HQ button and MCP `make_splats(mode=
+  "opensplat")` work (2000 steps, `--cpu`, scene dir as nerfstudio input) but expect
+  hours. Naive splats are the practical mode on this machine.
 - Splat viewer needs either COOP/COEP headers (dashboard sets them) or
   `sharedMemoryForWorkers:false` (set) — otherwise SharedArrayBuffer errors.
 - Memory rules: ≤120 frames per run, keep `--kv_cache_sliding_window 16` and

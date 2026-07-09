@@ -190,17 +190,19 @@ async def api_upload(file: UploadFile, preset: str = Form("drone")):
 def api_hq_splats(name: str):
     scene = SCENES / name
     exe = ROOT / "OpenSplat/build/opensplat"
-    if not (scene / "colmap/sparse/0/cameras.txt").exists():
-        raise HTTPException(404, "scene has no COLMAP export")
+    if not (scene / "transforms.json").exists():
+        raise HTTPException(404, "scene has no camera export")
     if not exe.exists():
         raise HTTPException(501, "OpenSplat not built on this machine")
     job_id = f"hq-{name}-{int(time.time())}"
 
     def run():
         JOBS[job_id]["phase"] = "training"
-        r = subprocess.run([str(exe), str(scene / "colmap"), "-n", "7000",
+        # NOTE: current build is CPU-only (~13 s/step measured on this M1 Pro —
+        # hours-scale). Install Xcode + rebuild with -DGPU_RUNTIME=MPS for Metal.
+        r = subprocess.run([str(exe), str(scene), "--cpu", "-n", "2000",
                             "-o", str(scene / "splat.ply")],
-                           capture_output=True, text=True, timeout=7200)
+                           capture_output=True, text=True, timeout=8 * 3600)
         JOBS[job_id]["phase"] = "done" if r.returncode == 0 else "failed"
         if r.returncode != 0:
             JOBS[job_id]["error"] = (r.stderr or r.stdout)[-500:]

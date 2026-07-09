@@ -73,8 +73,10 @@ def make_splats(name: str, mode: str = "naive") -> str:
         exe = ROOT / "OpenSplat/build/opensplat"
         if not exe.exists():
             raise FileNotFoundError("OpenSplat not built; use mode='naive'")
-        _run([exe, scene / "colmap", "-n", 7000, "-o", scene / "splat.ply"],
-             timeout=5400, log=scene / "opensplat.log")
+        # CPU-only build: ~13 s/step on this machine — use mode='naive' unless you
+        # have hours; rebuild with -DGPU_RUNTIME=MPS (needs Xcode) for Metal speed.
+        _run([exe, scene, "--cpu", "-n", 2000, "-o", scene / "splat.ply"],
+             timeout=8 * 3600, log=scene / "opensplat.log")
     else:
         _run([PY, KIT / "points_to_splats.py", scene], timeout=600)
     return f"splats ready: {scene / 'splat.ply'}"
