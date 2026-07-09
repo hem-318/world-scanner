@@ -1,0 +1,115 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>World Scanner</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0b0e14;--card:#141926;--line:#232b3d;--txt:#dbe4f5;--dim:#7c8aa5;--acc:#4f8cff;--ok:#3ddc97;--bad:#ff6b6b}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,'SF Pro Text',sans-serif;min-height:100vh}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:22px;letter-spacing:.3px} h1 span{color:var(--acc)}
+.sub{color:var(--dim);font-size:13px;margin:2px 0 24px}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:34px;text-align:center;transition:.15s;cursor:pointer}
+#drop.hot{border-color:var(--acc);background:#101a2e}
+#drop b{color:var(--acc)}
+.presets{display:flex;gap:8px;justify-content:center;margin-top:14px}
+.preset{border:1px solid var(--line);border-radius:999px;padding:6px 16px;color:var(--dim);cursor:pointer;font-size:13px}
+.preset.on{border-color:var(--acc);color:var(--txt);background:#12203a}
+#jobs:not(:empty){margin:22px 0 6px}
+.job{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:10px}
+.job .row{display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .5s}
+.job.failed .bar i{background:var(--bad)}
+.err{color:var(--bad);font-size:12px;white-space:pre-wrap;margin-top:8px}
+h2{font-size:15px;color:var(--dim);margin:30px 0 12px;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.card img{width:100%;height:130px;object-fit:cover;display:block;background:#000}
+.card .noimg{height:130px;display:grid;place-items:center;color:var(--dim)}
+.card .body{padding:11px 13px}
+.card .name{font-weight:600;font-size:14px} .card .meta{color:var(--dim);font-size:12px;margin:2px 0 10px}
+.modes{display:flex;gap:6px;flex-wrap:wrap}
+.modes a,.modes button{flex:1;text-align:center;border:1px solid var(--line);background:none;border-radius:8px;
+  padding:6px 4px;color:var(--txt);font-size:12.5px;text-decoration:none;cursor:pointer;white-space:nowrap}
+.modes a:hover{border-color:var(--acc)} .modes .off{opacity:.35;pointer-events:none}
+#empty{color:var(--dim);text-align:center;padding:30px}
+</style></head><body><div class="wrap">
+<h1>🛰 World <span>Scanner</span></h1>
+<div class="sub">Drop a video → get an explorable 3D world. Runs 100% on this Mac (~11 s per frame).</div>
+
+<div id="drop">
+  <div><b>Drop a video here</b> or click to choose — FPV drone clips work great</div>
+  <div class="presets" onclick="event.stopPropagation()">
+    <div class="preset on" data-p="drone">🛩 Drone (fast motion)</div>
+    <div class="preset" data-p="walkthrough">🚶 Walkthrough</div>
+  </div>
+  <input type="file" id="file" accept="video/*" hidden>
+</div>
+
+<div id="jobs"></div>
+<h2>SCENES</h2>
+<div class="grid" id="grid"></div>
+<div id="empty" hidden>No scenes yet — drop a video above, or wait for a running job to finish.</div>
+
+<script>
+const $=s=>document.querySelector(s);
+let preset='drone';
+document.querySelectorAll('.preset').forEach(p=>p.onclick=()=>{
+  document.querySelectorAll('.preset').forEach(x=>x.classList.remove('on'));
+  p.classList.add('on'); preset=p.dataset.p;
+});
+const drop=$('#drop'), file=$('#file');
+drop.onclick=()=>file.click();
+['dragover','dragenter'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('hot')}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('hot')}));
+drop.addEventListener('drop',ev=>upload(ev.dataTransfer.files[0]));
+file.onchange=()=>upload(file.files[0]);
+
+async function upload(f){
+  if(!f) return;
+  const fd=new FormData(); fd.append('file',f); fd.append('preset',preset);
+  drop.firstElementChild.innerHTML='<b>Uploading…</b> '+f.name;
+  const r=await fetch('/api/upload',{method:'POST',body:fd});
+  drop.firstElementChild.innerHTML=r.ok?'<b>Queued!</b> Reconstruction starts now — watch the progress below.'
+                                        :'<b style="color:var(--bad)">Upload failed</b>';
+  setTimeout(()=>drop.firstElementChild.innerHTML='<b>Drop a video here</b> or click to choose — FPV drone clips work great',4000);
+  tick();
+}
+
+const PHASE={queued:'Queued',starting:'Starting up (loading 4.6 GB model)…',extracting:'Extracting frames',
+  reconstructing:'Reconstructing 3D',finishing:'Building point cloud',splatting:'Making splats',
+  training:'Training HQ splats',done:'Done',failed:'Failed'};
+
+function fmtEta(s){if(s==null)return'';const m=Math.floor(s/60);return` · ~${m?m+'m ':''}${s%60}s left`}
+
+async function tick(){
+  const jobs=await (await fetch('/api/jobs')).json();
+  const active=jobs.filter(j=>j.phase!=='done');
+  $('#jobs').innerHTML=active.map(j=>{
+    const pct=j.total?Math.round(100*j.done/j.total):(j.phase==='queued'?0:8);
+    return `<div class="job ${j.phase}"><div class="row">
+      <span>🎬 <b>${j.scene}</b> — ${PHASE[j.phase]||j.phase}${j.phase==='reconstructing'?` (frame ${j.done}/${j.total}${fmtEta(j.eta_s)})`:''}</span>
+      <span>${j.preset}</span></div>
+      <div class="bar"><i style="width:${j.phase==='failed'?100:pct}%"></i></div>
+      ${j.error?`<div class="err">${j.error}</div>`:''}</div>`;
+  }).join('');
+  const scenes=await (await fetch('/api/scenes')).json();
+  $('#empty').hidden=scenes.length>0;
+  $('#grid').innerHTML=scenes.map(s=>`<div class="card">
+    ${s.thumb?`<img src="${s.thumb}" loading="lazy">`:`<div class="noimg">🌐</div>`}
+    <div class="body"><div class="name">${s.name}</div>
+    <div class="meta">${s.frames} frames${s.points?' · point cloud':''}${s.splats?' · splats':''}</div>
+    <div class="modes">
+      <a class="${s.points?'':'off'}" href="/ui/points.html?scene=${s.name}" target="_blank">🔵 Points</a>
+      <a class="${s.splats?'':'off'}" href="/splat_viewer/viewer.html?file=/scenes/${s.name}/splat.ply" target="_blank">✨ Splats</a>
+      <a class="${s.cameras?'':'off'}" href="/ui/points.html?scene=${s.name}&mode=traj" target="_blank">🛩 Trajectory</a>
+      <button onclick="hq('${s.name}',this)">⬆ Train HQ</button>
+    </div></div></div>`).join('');
+}
+async function hq(name,btn){
+  btn.textContent='⏳ queued'; btn.disabled=true;
+  const r=await fetch(`/api/scenes/${name}/hq_splats`,{method:'POST'});
+  if(!r.ok){btn.textContent='⚠ '+(r.status===501?'not built':'error');}
+}
+tick(); setInterval(tick,2500);
+</script></div></body></html>

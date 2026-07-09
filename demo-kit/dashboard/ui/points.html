@@ -1,0 +1,141 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>World Scanner — 3D</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#0b0e14;color:#dbe4f5;font:13px -apple-system,sans-serif;overflow:hidden}
+#hud{position:fixed;top:12px;left:14px;background:#141926cc;border:1px solid #232b3d;border-radius:10px;
+     padding:8px 14px;backdrop-filter:blur(6px)}
+#hud b{color:#4f8cff} #hud a{color:#7c8aa5;margin-left:10px;text-decoration:none}
+#hud a.on{color:#dbe4f5;font-weight:600}
+#map{position:fixed;top:12px;right:12px;border:1px solid #232b3d;border-radius:10px;background:#0e1420ee;display:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:#7c8aa5}
+</style>
+<script type="importmap">
+{"imports":{"three":"/splat_viewer/vendor/three.module.js",
+            "three/addons/controls/OrbitControls.js":"/splat_viewer/vendor/OrbitControls.js"}}
+</script></head><body>
+<div id="load">loading point cloud…</div>
+<div id="hud"></div>
+<canvas id="map" width="220" height="220"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const q = new URLSearchParams(location.search);
+const scene_name = q.get('scene') || 'courthouse';
+const mode = q.get('mode') || 'points';           // points | traj
+const MAX_PTS = 3_000_000;
+
+document.querySelector('#hud').innerHTML =
+  `<b>${scene_name}</b><span id="npts"></span>
+   <a href="?scene=${scene_name}" class="${mode==='points'?'on':''}">🔵 Points</a>
+   <a href="?scene=${scene_name}&mode=traj" class="${mode==='traj'?'on':''}">🛩 Trajectory</a>
+   <a href="/splat_viewer/viewer.html?file=/scenes/${scene_name}/splat.ply">✨ Splats</a>
+   <a href="/">← dashboard</a>`;
+
+async function loadPly(url){
+  const buf = await (await fetch(url)).arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  const marker = new TextEncoder().encode('end_header\n');
+  let off = -1;
+  outer: for(let i=0;i<Math.min(bytes.length,4096);i++){
+    for(let j=0;j<marker.length;j++) if(bytes[i+j]!==marker[j]) continue outer;
+    off = i + marker.length; break;
+  }
+  const head = new TextDecoder().decode(bytes.slice(0,off));
+  const n = parseInt(head.match(/element vertex (\d+)/)[1]);
+  const stride = 15, dv = new DataView(buf, off);
+  const step = Math.max(1, Math.ceil(n / MAX_PTS)), m = Math.floor(n/step);
+  const pos = new Float32Array(m*3), col = new Float32Array(m*3);
+  for(let k=0;k<m;k++){
+    const i = k*step*stride;
+    pos[k*3]   = dv.getFloat32(i,true);
+    pos[k*3+1] = dv.getFloat32(i+4,true);
+    pos[k*3+2] = dv.getFloat32(i+8,true);
+    col[k*3]   = dv.getUint8(i+12)/255;
+    col[k*3+1] = dv.getUint8(i+13)/255;
+    col[k*3+2] = dv.getUint8(i+14)/255;
+  }
+  return {pos, col, total:n};
+}
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0e14);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.01, 1000);
+camera.up.set(0,-1,0);                                  // OpenCV convention: y is down
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+const {pos, col, total} = await loadPly(`/scenes/${scene_name}/points.ply`);
+document.querySelector('#npts').textContent = ` · ${(total/1e6).toFixed(1)}M points`;
+document.querySelector('#load').remove();
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+geo.setAttribute('color', new THREE.BufferAttribute(col,3));
+geo.computeBoundingBox();
+const bb = geo.boundingBox, C = bb.getCenter(new THREE.Vector3()), R = bb.getSize(new THREE.Vector3()).length()/2;
+scene.add(new THREE.Points(geo, new THREE.PointsMaterial({size:R*0.0015, vertexColors:true})));
+
+controls.target.copy(C);
+camera.position.set(C.x, C.y - R*0.4, C.z - R*1.2);
+
+let centers = [];
+if (mode === 'traj') {
+  try {
+    const t = await (await fetch(`/scenes/${scene_name}/transforms.json`)).json();
+    const Ms = t.frames.map(f=>f.transform_matrix);
+    centers = Ms.map(M=>new THREE.Vector3(M[0][3],M[1][3],M[2][3]));
+    const path = new THREE.CatmullRomCurve3(centers);
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(path, centers.length*4, R*0.004, 8),
+      new THREE.MeshBasicMaterial({color:0x4f8cff}));
+    scene.add(tube);
+    // camera frusta ticks: small cones pointing along each camera's forward (-Z in GL c2w)
+    const coneGeo = new THREE.ConeGeometry(R*0.012, R*0.03, 6);
+    Ms.forEach((M,i)=>{
+      if(i % Math.ceil(Ms.length/24)) return;
+      const fwd = new THREE.Vector3(-M[0][2],-M[1][2],-M[2][2]).normalize();
+      const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color:0x3ddc97}));
+      cone.position.copy(centers[i]);
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), fwd);
+      scene.add(cone);
+    });
+    // pulse marker flying the path
+    const puck = new THREE.Mesh(new THREE.SphereGeometry(R*0.012), new THREE.MeshBasicMaterial({color:0xffffff}));
+    scene.add(puck);
+    let u = 0;
+    setInterval(()=>{ u=(u+0.002)%1; puck.position.copy(path.getPointAt(u)); }, 30);
+    drawMinimap();
+  } catch(e){ console.warn('trajectory unavailable', e); }
+}
+
+function drawMinimap(){
+  const cv = document.querySelector('#map'); cv.style.display='block';
+  const ctx = cv.getContext('2d'), W=cv.width, H=cv.height;
+  const xs=[], zs=[];
+  for(let k=0;k<pos.length;k+=3){ xs.push(pos[k]); zs.push(pos[k+2]); }
+  const x0=Math.min(...xs.slice(0,50000)), x1=Math.max(...xs.slice(0,50000));
+  const z0=Math.min(...zs.slice(0,50000)), z1=Math.max(...zs.slice(0,50000));
+  const s = 0.9*Math.min(W/(x1-x0+1e-6), H/(z1-z0+1e-6));
+  const px = x=>(x-(x0+x1)/2)*s+W/2, pz = z=>(z-(z0+z1)/2)*s+H/2;
+  ctx.fillStyle='#3a4661';
+  for(let k=0;k<pos.length;k+=Math.max(3,3*Math.floor(pos.length/3/20000)))
+    ctx.fillRect(px(pos[k]), pz(pos[k+2]), 1, 1);
+  ctx.strokeStyle='#4f8cff'; ctx.lineWidth=2; ctx.beginPath();
+  centers.forEach((c,i)=>i?ctx.lineTo(px(c.x),pz(c.z)):ctx.moveTo(px(c.x),pz(c.z)));
+  ctx.stroke();
+  ctx.fillStyle='#3ddc97';
+  const st=centers[0]; ctx.beginPath(); ctx.arc(px(st.x),pz(st.z),4,0,7); ctx.fill();
+}
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+renderer.setAnimationLoop(()=>{ controls.update(); renderer.render(scene,camera); });
+</script></body></html>

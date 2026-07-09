@@ -15,6 +15,7 @@ else {
     initialCameraPosition: [0, 0, -2],
     initialCameraLookAt: [0, 0, 2],
     sphericalHarmonicsDegree: 0,
+    sharedMemoryForWorkers: false,  // SharedArrayBuffer needs cross-origin isolation
   });
   viewer.addSplatScene(file, { showLoadingUI: true, progressiveLoad: true })
         .then(() => viewer.start())
